@@ -126,6 +126,30 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
+  const parseApiJson = async (response: Response) => {
+    const rawText = await response.text();
+    let parsed: Record<string, unknown> = {};
+    if (rawText.trim()) {
+      try {
+        parsed = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        throw new Error(
+          response.status === 404
+            ? "Design API endpoint was not found. Please ensure serverless API routes are deployed."
+            : `Design service returned an unexpected response (${response.status}).`
+        );
+      }
+    }
+    if (!response.ok) {
+      throw new Error(
+        typeof parsed.error === "string"
+          ? parsed.error
+          : `Request failed with status ${response.status}.`
+      );
+    }
+    return parsed;
+  };
+
   const handleGenerate = async (refineMode: boolean, overridePrompt?: string) => {
     const activePrompt = (overridePrompt ?? prompt).trim();
     if (!activePrompt) {
@@ -146,13 +170,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           currentDesign: refineMode ? design : undefined,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to generate fashion design.");
-      }
-      if (data.design) {
-        onChangeDesign(data.design);
+      const data = await parseApiJson(response);
+      if (data.design && typeof data.design === "object") {
+        onChangeDesign(data.design as FashionDesignSpec);
         setVariations([]);
+      } else {
+        throw new Error("Design blueprint was missing from the response.");
       }
     } catch (err) {
       setErrorMessage(
@@ -172,11 +195,12 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ design }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to generate colorway variations.");
-      }
-      setVariations(Array.isArray(data.variations) ? data.variations : []);
+      const data = await parseApiJson(response);
+      setVariations(
+        Array.isArray(data.variations)
+          ? (data.variations as DesignVariation[])
+          : []
+      );
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to fetch colorway variations."
