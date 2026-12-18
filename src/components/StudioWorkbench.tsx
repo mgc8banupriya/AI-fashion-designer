@@ -125,6 +125,8 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
   const [backdrop, setBackdrop] = useState<"alabaster" | "slate" | "blueprint">("alabaster");
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const generateAbortRef = useRef<AbortController | null>(null);
+  const variationsAbortRef = useRef<AbortController | null>(null);
 
   const parseApiJson = async (response: Response) => {
     const rawText = await response.text();
@@ -150,6 +152,14 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
     return parsed;
   };
 
+  const handleCancelGenerate = () => {
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort("user_cancelled");
+      generateAbortRef.current = null;
+    }
+    setIsGenerating(false);
+  };
+
   const handleGenerate = async (refineMode: boolean, overridePrompt?: string) => {
     const activePrompt = (overridePrompt ?? prompt).trim();
     if (!activePrompt) {
@@ -157,12 +167,24 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
       return;
     }
 
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort("superseded");
+    }
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort("timeout");
+    }, 25000);
+
     setErrorMessage(null);
     setIsGenerating(true);
     try {
       const response = await fetch("/api/design/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           prompt: activePrompt,
           occasion,
@@ -178,21 +200,45 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
         throw new Error("Design blueprint was missing from the response.");
       }
     } catch (err) {
+      if (controller.signal.aborted) {
+        if (timedOut) {
+          setErrorMessage(
+            "Design generation timed out after 25 seconds. Please try again."
+          );
+        }
+        return;
+      }
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to connect to the design studio."
       );
     } finally {
-      setIsGenerating(false);
+      window.clearTimeout(timeoutId);
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+        setIsGenerating(false);
+      }
     }
   };
 
   const handleExploreVariations = async () => {
+    if (variationsAbortRef.current) {
+      variationsAbortRef.current.abort("superseded");
+    }
+    const controller = new AbortController();
+    variationsAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort("timeout");
+    }, 25000);
+
     setErrorMessage(null);
     setIsLoadingVariations(true);
     try {
       const response = await fetch("/api/design/variations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({ design }),
       });
       const data = await parseApiJson(response);
@@ -202,11 +248,23 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
           : []
       );
     } catch (err) {
+      if (controller.signal.aborted) {
+        if (timedOut) {
+          setErrorMessage(
+            "Colorway variation request timed out. Please try again."
+          );
+        }
+        return;
+      }
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to fetch colorway variations."
       );
     } finally {
-      setIsLoadingVariations(false);
+      window.clearTimeout(timeoutId);
+      if (variationsAbortRef.current === controller) {
+        variationsAbortRef.current = null;
+        setIsLoadingVariations(false);
+      }
     }
   };
 
@@ -367,20 +425,29 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   type="button"
                   onClick={() => handleGenerate(false)}
                   disabled={isGenerating}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#9F1239] text-white text-sm font-medium hover:bg-[#881337] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#9F1239] text-white text-sm font-medium hover:bg-[#881337] disabled:opacity-70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className={`w-4 h-4 ${isGenerating ? "animate-pulse" : ""}`} />
                   <span>{isGenerating ? "Drafting Design..." : "Generate Design"}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleGenerate(true)}
-                  disabled={isGenerating}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-zinc-900 text-sm font-medium hover:bg-stone-50 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isGenerating ? "animate-spin" : ""}`} />
-                  <span>Refine Current</span>
-                </button>
+                {isGenerating ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelGenerate}
+                    className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-zinc-900 text-sm font-medium hover:bg-stone-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleGenerate(true)}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-zinc-900 text-sm font-medium hover:bg-stone-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Refine Current</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -454,7 +521,7 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
               </div>
 
               {/* Garment SVG Vector Render */}
-              <div className="w-full min-h-[460px]">
+              <div className="relative w-full min-h-[460px]">
                 <GarmentCanvas
                   design={design}
                   viewMode={viewMode}
@@ -463,6 +530,17 @@ export const StudioWorkbench: React.FC<StudioWorkbenchProps> = ({
                   backdrop={backdrop}
                   svgRef={svgRef}
                 />
+                {isGenerating && (
+                  <div className="absolute inset-0 rounded-xl bg-[#FAF9F6]/80 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 text-center">
+                    <div className="w-8 h-8 rounded-full border-2 border-stone-300 border-t-[#9F1239] animate-spin mb-3" />
+                    <p className="font-display text-2xl font-semibold text-zinc-900">
+                      Drafting Silhouette &amp; Textile Spec
+                    </p>
+                    <p className="text-xs text-stone-600 mt-1 max-w-xs">
+                      Synthesizing construction lines, color palette, and tailoring proportions.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Canvas Toolbar */}

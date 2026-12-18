@@ -394,72 +394,65 @@ const VARIATIONS_SCHEMA = {
   required: ["variations"],
 };
 
-function getAiClient(): GoogleGenAI {
+function getAiClient() {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: {
+      timeout: 22_000,
       headers: { "User-Agent": "aistudio-build" },
     },
   });
 }
 
-function sanitizeHex(hex: unknown, fallback: string): string {
+function sanitizeHex(hex, fallback) {
   if (typeof hex === "string" && /^#[0-9A-Fa-f]{6}$/.test(hex.trim())) {
     return hex.trim().toUpperCase();
   }
   return fallback;
 }
 
-function pickValid(value: unknown, validSet: Set<string>, fallback: string): string {
+function pickValid(value, validSet, fallback) {
   return typeof value === "string" && validSet.has(value) ? value : fallback;
 }
 
-function normalizePalette(palette: unknown) {
+function normalizePalette(palette) {
   const defaults = [
-    { name: "Warm Alabaster", hex: "#EAE5DC", role: "primary" as const },
-    { name: "Charcoal Slate", hex: "#27272A", role: "secondary" as const },
-    { name: "Atelier Crimson", hex: "#9F1239", role: "accent" as const },
-    { name: "Brushed Brass", hex: "#B08D57", role: "hardware" as const },
+    { name: "Warm Alabaster", hex: "#EAE5DC", role: "primary" },
+    { name: "Charcoal Slate", hex: "#27272A", role: "secondary" },
+    { name: "Atelier Crimson", hex: "#9F1239", role: "accent" },
+    { name: "Brushed Brass", hex: "#B08D57", role: "hardware" },
   ];
 
   if (!Array.isArray(palette)) return defaults;
 
   return defaults.map((def, idx) => {
     const found =
-      palette.find(
-        (p) =>
-          p &&
-          typeof p === "object" &&
-          (p as Record<string, unknown>).role === def.role
-      ) || palette[idx];
+      palette.find((p) => p && typeof p === "object" && p.role === def.role) ||
+      palette[idx];
     if (!found || typeof found !== "object") return def;
-    const item = found as Record<string, unknown>;
     return {
       name:
-        typeof item.name === "string" && item.name.trim()
-          ? item.name.trim()
+        typeof found.name === "string" && found.name.trim()
+          ? found.name.trim()
           : def.name,
-      hex: sanitizeHex(item.hex, def.hex),
+      hex: sanitizeHex(found.hex, def.hex),
       role: def.role,
     };
   });
 }
 
-function extractInteractionJson(interaction: {
-  output_text?: string;
-  steps?: Array<{
-    type?: string;
-    content?: Array<{ type?: string; text?: string }>;
-  }>;
-}): Record<string, unknown> {
-  let raw = interaction.output_text?.trim() ?? "";
+function extractInteractionJson(interaction) {
+  let raw =
+    typeof interaction?.output_text === "string"
+      ? interaction.output_text.trim()
+      : "";
 
-  if (!raw && Array.isArray(interaction.steps)) {
-    const parts: string[] = [];
+  if (!raw && Array.isArray(interaction?.steps)) {
+    const parts = [];
     for (const step of interaction.steps) {
-      if (step.type === "model_output" && Array.isArray(step.content)) {
+      if (step?.type === "model_output" && Array.isArray(step.content)) {
         for (const block of step.content) {
-          if (block.type === "text" && typeof block.text === "string") {
+          if (block?.type === "text" && typeof block.text === "string") {
             parts.push(block.text);
           }
         }
@@ -477,49 +470,46 @@ function extractInteractionJson(interaction: {
     .replace(/\s*```$/i, "")
     .trim();
 
-  return JSON.parse(cleaned) as Record<string, unknown>;
+  return JSON.parse(cleaned);
 }
 
-function normalizeDesignSpec(
-  parsed: Record<string, unknown>,
-  cleanPrompt: string
-) {
+function normalizeDesignSpec(parsed, cleanPrompt) {
   const sil =
-    parsed.silhouette && typeof parsed.silhouette === "object"
-      ? (parsed.silhouette as Record<string, unknown>)
+    parsed?.silhouette && typeof parsed.silhouette === "object"
+      ? parsed.silhouette
       : {};
   const tex =
-    parsed.textile && typeof parsed.textile === "object"
-      ? (parsed.textile as Record<string, unknown>)
-      : {};
+    parsed?.textile && typeof parsed.textile === "object" ? parsed.textile : {};
   const style =
-    parsed.stylingNotes && typeof parsed.stylingNotes === "object"
-      ? (parsed.stylingNotes as Record<string, unknown>)
+    parsed?.stylingNotes && typeof parsed.stylingNotes === "object"
+      ? parsed.stylingNotes
       : {};
   const meas =
-    parsed.measurements && typeof parsed.measurements === "object"
-      ? (parsed.measurements as Record<string, unknown>)
+    parsed?.measurements && typeof parsed.measurements === "object"
+      ? parsed.measurements
       : {};
 
   return {
     id: `look_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title:
-      typeof parsed.title === "string" && parsed.title.trim()
+      typeof parsed?.title === "string" && parsed.title.trim()
         ? parsed.title.trim()
         : "Atelier Custom Silhouette",
     collectionName:
-      typeof parsed.collectionName === "string" && parsed.collectionName.trim()
+      typeof parsed?.collectionName === "string" &&
+      parsed.collectionName.trim()
         ? parsed.collectionName.trim()
         : "Signature Capsule",
     season:
-      typeof parsed.season === "string" && parsed.season.trim()
+      typeof parsed?.season === "string" && parsed.season.trim()
         ? parsed.season.trim()
         : "Autumn / Winter 2026",
     editorialSummary:
-      typeof parsed.editorialSummary === "string" && parsed.editorialSummary.trim()
+      typeof parsed?.editorialSummary === "string" &&
+      parsed.editorialSummary.trim()
         ? parsed.editorialSummary.trim()
         : "Custom tailored garment synthesized from your creative brief.",
-    category: pickValid(parsed.category, VALID_CATEGORIES, "coat"),
+    category: pickValid(parsed?.category, VALID_CATEGORIES, "coat"),
     silhouette: {
       fit: pickValid(sil.fit, VALID_FITS, "tailored_structured"),
       hemLength: pickValid(sil.hemLength, VALID_HEMS, "midi"),
@@ -535,7 +525,7 @@ function normalizeDesignSpec(
           ? sil.pocketStyle.trim()
           : "Discreet welt pockets",
     },
-    palette: normalizePalette(parsed.palette),
+    palette: normalizePalette(parsed?.palette),
     textile: {
       fabricName:
         typeof tex.fabricName === "string" && tex.fabricName.trim()
@@ -566,9 +556,9 @@ function normalizeDesignSpec(
           ? tex.patternScale
           : "medium",
     },
-    constructionDetails: Array.isArray(parsed.constructionDetails)
+    constructionDetails: Array.isArray(parsed?.constructionDetails)
       ? parsed.constructionDetails
-          .filter((d): d is string => typeof d === "string" && d.trim().length > 0)
+          .filter((d) => typeof d === "string" && d.trim().length > 0)
           .slice(0, 6)
       : ["Clean-finished French seams", "Hand-basted collar roll"],
     stylingNotes: {
@@ -613,7 +603,7 @@ function normalizeDesignSpec(
           : 3.0,
     },
     patternDraftingNotes:
-      typeof parsed.patternDraftingNotes === "string" &&
+      typeof parsed?.patternDraftingNotes === "string" &&
       parsed.patternDraftingNotes.trim()
         ? parsed.patternDraftingNotes.trim()
         : "Allow 1.5cm seam allowances on major structural panels and press seams open over a tailor's ham.",
@@ -622,10 +612,7 @@ function normalizeDesignSpec(
   };
 }
 
-export function formatGeminiError(err: unknown): {
-  status: number;
-  message: string;
-} {
+export function formatGeminiError(err) {
   const raw = err instanceof Error ? err.message : String(err);
   if (!process.env.GEMINI_API_KEY) {
     return {
@@ -652,21 +639,22 @@ export function formatGeminiError(err: unknown): {
         "Design request limit reached momentarily. Please wait a moment and try again.",
     };
   }
+  if (raw.toLowerCase().includes("timeout") || raw.toLowerCase().includes("abort")) {
+    return {
+      status: 504,
+      message:
+        "The design studio took too long to respond. Please try again.",
+    };
+  }
   return {
     status: 500,
     message: "Unable to generate fashion design right now. Please try again.",
   };
 }
 
-export async function generateFashionDesign(input: {
-  prompt?: unknown;
-  occasion?: unknown;
-  season?: unknown;
-  fabricHint?: unknown;
-  currentDesign?: unknown;
-}) {
+export async function generateFashionDesign(input) {
   const cleanPrompt =
-    typeof input.prompt === "string" ? input.prompt.trim() : "";
+    typeof input?.prompt === "string" ? input.prompt.trim() : "";
 
   if (!cleanPrompt || cleanPrompt.length < 3) {
     return {
@@ -710,7 +698,7 @@ export async function generateFashionDesign(input: {
   ].filter(Boolean);
 
   if (input.currentDesign && typeof input.currentDesign === "object") {
-    const cd = input.currentDesign as Record<string, unknown>;
+    const cd = input.currentDesign;
     contextLines.push(
       `Refining Existing Design: ${JSON.stringify({
         title: cd.title,
@@ -745,11 +733,9 @@ export async function generateFashionDesign(input: {
   return { status: 200, body: { design } };
 }
 
-export async function generateDesignVariations(input: { design?: unknown }) {
+export async function generateDesignVariations(input) {
   const design =
-    input.design && typeof input.design === "object"
-      ? (input.design as Record<string, unknown>)
-      : null;
+    input?.design && typeof input.design === "object" ? input.design : null;
 
   if (!design || typeof design.title !== "string") {
     return {
@@ -795,12 +781,9 @@ export async function generateDesignVariations(input: { design?: unknown }) {
   });
 
   const parsed = extractInteractionJson(interaction);
-  const variations = Array.isArray(parsed.variations)
+  const variations = Array.isArray(parsed?.variations)
     ? parsed.variations.slice(0, 3).map((item) => {
-        const v =
-          item && typeof item === "object"
-            ? (item as Record<string, unknown>)
-            : {};
+        const v = item && typeof item === "object" ? item : {};
         return {
           variationTitle:
             typeof v.variationTitle === "string" && v.variationTitle.trim()

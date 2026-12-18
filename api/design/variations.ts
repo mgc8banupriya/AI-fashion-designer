@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   formatGeminiError,
   generateDesignVariations,
-} from "../../server/fashionService.ts";
+} from "../../server/fashionService.mjs";
 
 interface VercelRequest extends IncomingMessage {
   body?: unknown;
@@ -14,6 +14,9 @@ async function readJsonBody(req: VercelRequest): Promise<Record<string, unknown>
   }
   if (typeof req.body === "string" && req.body.trim()) {
     return JSON.parse(req.body) as Record<string, unknown>;
+  }
+  if (req.readableEnded) {
+    return {};
   }
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
