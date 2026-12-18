@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Verve — AI Fashion Designer",
+  "description": "An interactive AI fashion design studio for exploring outfit concepts, customizing fabrics, patterns, and silhouettes, and generating technical garment illustrations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
